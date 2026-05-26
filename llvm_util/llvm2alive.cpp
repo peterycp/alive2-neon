@@ -17,8 +17,10 @@
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicsX86.h"
+#include "ir/arm_intrinsics.h"
 #include "llvm/IR/Operator.h"
 #include "llvm/Support/ModRef.h"
+#include "llvm/IR/IntrinsicsAArch64.h"
 #include <algorithm>
 #include <sstream>
 #include <unordered_map>
@@ -85,6 +87,274 @@ FCmp::Cond parse_fcmp_cond(llvm::FCmpInst::Predicate pred) {
     UNREACHABLE();
   }
   return cond;
+}
+
+static ARMIntrinBinOp::Op getARMFabdVariant(llvm::Type *ty) {
+  auto *vty = llvm::dyn_cast<llvm::FixedVectorType>(ty);
+  assert(vty && "aarch64_neon_fabd currently expects a fixed vector type");
+
+  unsigned lanes = vty->getNumElements();
+  llvm::Type *elt = vty->getElementType();
+
+  // half
+  if (elt->isHalfTy()) {
+    if (lanes == 4) return ARMIntrinBinOp::aarch64_neon_fabd_v4f16;
+    if (lanes == 8) return ARMIntrinBinOp::aarch64_neon_fabd_v8f16;
+  }
+
+  // float
+  if (elt->isFloatTy()) {
+    if (lanes == 2) return ARMIntrinBinOp::aarch64_neon_fabd_v2f32;
+    if (lanes == 4) return ARMIntrinBinOp::aarch64_neon_fabd_v4f32;
+  }
+
+  // double
+  if (elt->isDoubleTy()) {
+    if (lanes == 1) return ARMIntrinBinOp::aarch64_neon_fabd_v1f64;
+    if (lanes == 2) return ARMIntrinBinOp::aarch64_neon_fabd_v2f64;
+  }
+
+  UNREACHABLE();
+}
+
+static ARMIntrinBinOp::Op getARMSabdVariant(llvm::Type *ty) {
+  auto *vty = llvm::dyn_cast<llvm::FixedVectorType>(ty);
+  assert(vty && "aarch64_neon_sabd currently expects a fixed vector type");
+
+  unsigned lanes = vty->getNumElements();
+  llvm::Type *elt = vty->getElementType();
+
+  if (elt->isIntegerTy(8)) {
+    if (lanes == 8)  return ARMIntrinBinOp::aarch64_neon_sabd_v8i8;
+    if (lanes == 16) return ARMIntrinBinOp::aarch64_neon_sabd_v16i8;
+  }
+
+  if (elt->isIntegerTy(16)) {
+    if (lanes == 4) return ARMIntrinBinOp::aarch64_neon_sabd_v4i16;
+    if (lanes == 8) return ARMIntrinBinOp::aarch64_neon_sabd_v8i16;
+  }
+
+  if (elt->isIntegerTy(32)) {
+    if (lanes == 2) return ARMIntrinBinOp::aarch64_neon_sabd_v2i32;
+    if (lanes == 4) return ARMIntrinBinOp::aarch64_neon_sabd_v4i32;
+  }
+
+  UNREACHABLE();
+}
+
+static ARMIntrinBinOp::Op getARMFacVariant(llvm::Type *ty, bool is_ge) {
+  auto *vty = llvm::dyn_cast<llvm::FixedVectorType>(ty);
+  assert(vty && "aarch64_neon_facg* currently expects a fixed vector type");
+
+  unsigned lanes = vty->getNumElements();
+  llvm::Type *elt = vty->getElementType();
+
+  // facge/facgt 返回的是整数掩码向量
+  if (elt->isIntegerTy(16)) {
+    if (lanes == 4)
+      return is_ge ? ARMIntrinBinOp::aarch64_neon_facge_v4f16
+                   : ARMIntrinBinOp::aarch64_neon_facgt_v4f16;
+    if (lanes == 8)
+      return is_ge ? ARMIntrinBinOp::aarch64_neon_facge_v8f16
+                   : ARMIntrinBinOp::aarch64_neon_facgt_v8f16;
+  }
+
+  if (elt->isIntegerTy(32)) {
+    if (lanes == 2)
+      return is_ge ? ARMIntrinBinOp::aarch64_neon_facge_v2f32
+                   : ARMIntrinBinOp::aarch64_neon_facgt_v2f32;
+    if (lanes == 4)
+      return is_ge ? ARMIntrinBinOp::aarch64_neon_facge_v4f32
+                   : ARMIntrinBinOp::aarch64_neon_facgt_v4f32;
+  }
+
+  if (elt->isIntegerTy(64)) {
+    if (lanes == 1)
+      return is_ge ? ARMIntrinBinOp::aarch64_neon_facge_v1f64
+                   : ARMIntrinBinOp::aarch64_neon_facgt_v1f64;
+    if (lanes == 2)
+      return is_ge ? ARMIntrinBinOp::aarch64_neon_facge_v2f64
+                   : ARMIntrinBinOp::aarch64_neon_facgt_v2f64;
+  }
+
+  UNREACHABLE();
+}
+
+static ARMIntrinBinOp::Op getARMFmaxminpVariant(llvm::Type *ty, bool is_max) {
+  auto *vty = llvm::dyn_cast<llvm::FixedVectorType>(ty);
+  assert(vty && "aarch64_neon_fmaxp/fminp currently expects a fixed vector type");
+
+  unsigned lanes = vty->getNumElements();
+  llvm::Type *elt = vty->getElementType();
+
+  // half
+  if (elt->isHalfTy()) {
+    if (lanes == 4)
+      return is_max ? ARMIntrinBinOp::aarch64_neon_fmaxp_v4f16
+                    : ARMIntrinBinOp::aarch64_neon_fminp_v4f16;
+    if (lanes == 8)
+      return is_max ? ARMIntrinBinOp::aarch64_neon_fmaxp_v8f16
+                    : ARMIntrinBinOp::aarch64_neon_fminp_v8f16;
+  }
+
+  // float
+  if (elt->isFloatTy()) {
+    if (lanes == 2)
+      return is_max ? ARMIntrinBinOp::aarch64_neon_fmaxp_v2f32
+                    : ARMIntrinBinOp::aarch64_neon_fminp_v2f32;
+    if (lanes == 4)
+      return is_max ? ARMIntrinBinOp::aarch64_neon_fmaxp_v4f32
+                    : ARMIntrinBinOp::aarch64_neon_fminp_v4f32;
+  }
+
+  // double
+  if (elt->isDoubleTy()) {
+    if (lanes == 2)
+      return is_max ? ARMIntrinBinOp::aarch64_neon_fmaxp_v2f64
+                    : ARMIntrinBinOp::aarch64_neon_fminp_v2f64;
+  }
+
+  UNREACHABLE();
+}
+
+static ARMIntrinBinOp::Op getARMFmaxminnmpVariant(llvm::Type *ty, bool is_max) {
+  auto *vty = llvm::dyn_cast<llvm::FixedVectorType>(ty);
+  assert(vty && "aarch64_neon_fmaxnmp/fminnmp currently expects a fixed vector type");
+
+  unsigned lanes = vty->getNumElements();
+  llvm::Type *elt = vty->getElementType();
+
+  // half
+  if (elt->isHalfTy()) {
+    if (lanes == 4)
+      return is_max ? ARMIntrinBinOp::aarch64_neon_fmaxnmp_v4f16
+                    : ARMIntrinBinOp::aarch64_neon_fminnmp_v4f16;
+    if (lanes == 8)
+      return is_max ? ARMIntrinBinOp::aarch64_neon_fmaxnmp_v8f16
+                    : ARMIntrinBinOp::aarch64_neon_fminnmp_v8f16;
+  }
+
+  // float
+  if (elt->isFloatTy()) {
+    if (lanes == 2)
+      return is_max ? ARMIntrinBinOp::aarch64_neon_fmaxnmp_v2f32
+                    : ARMIntrinBinOp::aarch64_neon_fminnmp_v2f32;
+    if (lanes == 4)
+      return is_max ? ARMIntrinBinOp::aarch64_neon_fmaxnmp_v4f32
+                    : ARMIntrinBinOp::aarch64_neon_fminnmp_v4f32;
+  }
+
+  // double
+  if (elt->isDoubleTy()) {
+    if (lanes == 2)
+      return is_max ? ARMIntrinBinOp::aarch64_neon_fmaxnmp_v2f64
+                    : ARMIntrinBinOp::aarch64_neon_fminnmp_v2f64;
+  }
+
+  UNREACHABLE();
+}
+
+static ARMIntrinBinOp::Op getARMFrecpsFrsqrtsVariant(llvm::Type *ty, bool is_rsqrt) {
+  auto *vty = llvm::dyn_cast<llvm::FixedVectorType>(ty);
+  assert(vty && "aarch64_neon_frecps/frsqrts currently expects a fixed vector type");
+
+  unsigned lanes = vty->getNumElements();
+  llvm::Type *elt = vty->getElementType();
+
+  if (elt->isHalfTy()) {
+    if (lanes == 4)
+      return is_rsqrt ? ARMIntrinBinOp::aarch64_neon_frsqrts_v4f16
+                      : ARMIntrinBinOp::aarch64_neon_frecps_v4f16;
+    if (lanes == 8)
+      return is_rsqrt ? ARMIntrinBinOp::aarch64_neon_frsqrts_v8f16
+                      : ARMIntrinBinOp::aarch64_neon_frecps_v8f16;
+  }
+
+  if (elt->isFloatTy()) {
+    if (lanes == 2)
+      return is_rsqrt ? ARMIntrinBinOp::aarch64_neon_frsqrts_v2f32
+                      : ARMIntrinBinOp::aarch64_neon_frecps_v2f32;
+    if (lanes == 4)
+      return is_rsqrt ? ARMIntrinBinOp::aarch64_neon_frsqrts_v4f32
+                      : ARMIntrinBinOp::aarch64_neon_frecps_v4f32;
+  }
+
+  if (elt->isDoubleTy()) {
+    if (lanes == 1)
+      return is_rsqrt ? ARMIntrinBinOp::aarch64_neon_frsqrts_v1f64
+                      : ARMIntrinBinOp::aarch64_neon_frecps_v1f64;
+    if (lanes == 2)
+      return is_rsqrt ? ARMIntrinBinOp::aarch64_neon_frsqrts_v2f64
+                      : ARMIntrinBinOp::aarch64_neon_frecps_v2f64;
+  }
+
+  UNREACHABLE();
+}
+
+  static ARMIntrinBinOp::Op getARMFaddpVariant(llvm::Type *ty) {
+    auto *vty = llvm::dyn_cast<llvm::FixedVectorType>(ty);
+    assert(vty && "aarch64_neon_faddp currently expects a fixed vector type");
+
+    unsigned lanes = vty->getNumElements();
+    llvm::Type *elt = vty->getElementType();
+
+    // half
+    if (elt->isHalfTy()) {
+      if (lanes == 4) return ARMIntrinBinOp::aarch64_neon_faddp_v4f16;
+      if (lanes == 8) return ARMIntrinBinOp::aarch64_neon_faddp_v8f16;
+    }
+
+    // float
+    if (elt->isFloatTy()) {
+      if (lanes == 2) return ARMIntrinBinOp::aarch64_neon_faddp_v2f32;
+      if (lanes == 4) return ARMIntrinBinOp::aarch64_neon_faddp_v4f32;
+    }
+
+    // double
+    if (elt->isDoubleTy()) {
+      if (lanes == 2) return ARMIntrinBinOp::aarch64_neon_faddp_v2f64;
+    }
+
+    UNREACHABLE();
+  }
+
+
+static ARMIntrinScalarBinOp::Op getARMFabdScalarVariant(llvm::Type *ty) {
+  if (ty->isFloatTy())
+    return ARMIntrinScalarBinOp::aarch64_sisd_fabd_f32;
+  if (ty->isDoubleTy())
+    return ARMIntrinScalarBinOp::aarch64_sisd_fabd_f64;
+  UNREACHABLE();
+}
+
+static ARMIntrinScalarBinOp::Op getARMFacScalarVariant(llvm::Type *ty,
+                                                       bool is_ge) {
+  if (ty->isFloatTy())
+    return is_ge ? ARMIntrinScalarBinOp::aarch64_neon_facge_f32
+                 : ARMIntrinScalarBinOp::aarch64_neon_facgt_f32;
+  if (ty->isDoubleTy())
+    return is_ge ? ARMIntrinScalarBinOp::aarch64_neon_facge_f64
+                 : ARMIntrinScalarBinOp::aarch64_neon_facgt_f64;
+  UNREACHABLE();
+}
+
+static ARMIntrinScalarBinOp::Op
+getARMFrecpsFrsqrtsScalarVariant(llvm::Type *ty, bool is_rsqrt) {
+  if (ty->isFloatTy())
+    return is_rsqrt ? ARMIntrinScalarBinOp::aarch64_neon_frsqrts_f32
+                    : ARMIntrinScalarBinOp::aarch64_neon_frecps_f32;
+  if (ty->isDoubleTy())
+    return is_rsqrt ? ARMIntrinScalarBinOp::aarch64_neon_frsqrts_f64
+                    : ARMIntrinScalarBinOp::aarch64_neon_frecps_f64;
+  UNREACHABLE();
+}
+
+static ARMIntrinUnaryReductionOp::Op getARMFaddpReduceVariant(llvm::Type *ret_ty) {
+  if (ret_ty->isFloatTy())
+    return ARMIntrinUnaryReductionOp::aarch64_neon_faddp_reduce_f32;
+  if (ret_ty->isDoubleTy())
+    return ARMIntrinUnaryReductionOp::aarch64_neon_faddp_reduce_f64;
+  UNREACHABLE();
 }
 
 bool hit_limits;
@@ -829,6 +1099,8 @@ public:
     case llvm::Intrinsic::uadd_sat:
     case llvm::Intrinsic::ssub_sat:
     case llvm::Intrinsic::usub_sat:
+    case llvm::Intrinsic::aarch64_neon_uqadd:
+    case llvm::Intrinsic::aarch64_neon_uqsub:
     case llvm::Intrinsic::sshl_sat:
     case llvm::Intrinsic::ushl_sat:
     case llvm::Intrinsic::cttz:
@@ -852,8 +1124,10 @@ public:
       case llvm::Intrinsic::umul_with_overflow: op=BinOp::UMul_Overflow; break;
       case llvm::Intrinsic::sadd_sat: op = BinOp::SAdd_Sat; break;
       case llvm::Intrinsic::uadd_sat: op = BinOp::UAdd_Sat; break;
+      case llvm::Intrinsic::aarch64_neon_uqadd: op = BinOp::UAdd_Sat; break;
       case llvm::Intrinsic::ssub_sat: op = BinOp::SSub_Sat; break;
       case llvm::Intrinsic::usub_sat: op = BinOp::USub_Sat; break;
+      case llvm::Intrinsic::aarch64_neon_uqsub: op = BinOp::USub_Sat; break;
       case llvm::Intrinsic::sshl_sat: op = BinOp::SShl_Sat; break;
       case llvm::Intrinsic::ushl_sat: op = BinOp::UShl_Sat; break;
       case llvm::Intrinsic::cttz:     op = BinOp::Cttz; break;
@@ -868,6 +1142,278 @@ public:
       default: UNREACHABLE();
       }
       ret = make_unique<BinOp>(*ty, value_name(i), *a, *b, op);
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_sabd: {
+      PARSE_BINOP();
+      addNoundefAssumes(i, {a, b});
+
+      auto op = getARMSabdVariant(i.getType());
+      ret = make_unique<ARMIntrinBinOp>(*ty, value_name(i), *a, *b, op);
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_fabd: {
+      PARSE_BINOP();
+      addNoundefAssumes(i, {a, b});
+
+      auto op = getARMFabdVariant(i.getType());
+      ret = make_unique<ARMIntrinBinOp>(*ty, value_name(i), *a, *b, op);
+      break;
+    }
+    case llvm::Intrinsic::aarch64_sisd_fabd: {
+      PARSE_BINOP();
+      addNoundefAssumes(i, {a, b});
+
+      auto op = getARMFabdScalarVariant(i.getType());
+      ret = make_unique<ARMIntrinScalarBinOp>(*ty, value_name(i), *a, *b, op);
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_faddp: {
+      if (i.arg_size() == 2) {
+        PARSE_BINOP();
+        addNoundefAssumes(i, {a, b});
+
+        auto op = getARMFaddpVariant(i.getType());
+        ret = make_unique<ARMIntrinBinOp>(*ty, value_name(i), *a, *b, op);
+      } else if (i.arg_size() == 1) {
+        PARSE_UNOP();
+        addNoundefAssumes(i, {val});
+
+        auto op = getARMFaddpReduceVariant(i.getType());
+        ret = make_unique<ARMIntrinUnaryReductionOp>(*ty, value_name(i), *val, op);
+      } else {
+        return error(i);
+      }
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_fmax:
+    case llvm::Intrinsic::aarch64_neon_fmin: {
+      PARSE_BINOP();
+      addNoundefAssumes(i, {a, b});
+
+      FpBinOp::Op op =
+        i.getIntrinsicID() == llvm::Intrinsic::aarch64_neon_fmax
+          ? FpBinOp::FMaximum
+          : FpBinOp::FMinimum;
+
+      ret = make_unique<FpBinOp>(*ty, value_name(i), *a, *b, op,
+                                 parse_fmath(i), parse_rounding(i),
+                                 parse_exceptions(i));
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_fmaxnm:
+    case llvm::Intrinsic::aarch64_neon_fminnm: {
+      PARSE_BINOP();
+      addNoundefAssumes(i, {a, b});
+
+      FpBinOp::Op op =
+        i.getIntrinsicID() == llvm::Intrinsic::aarch64_neon_fmaxnm
+          ? FpBinOp::FMaximumnum
+          : FpBinOp::FMinimumnum;
+
+      ret = make_unique<FpBinOp>(*ty, value_name(i), *a, *b, op,
+                                parse_fmath(i), parse_rounding(i),
+                                parse_exceptions(i));
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_fmaxv:
+    case llvm::Intrinsic::aarch64_neon_fminv:
+    case llvm::Intrinsic::aarch64_neon_fmaxnmv:
+    case llvm::Intrinsic::aarch64_neon_fminnmv: {
+      PARSE_UNOP();
+      addNoundefAssumes(i, {val});
+
+      FpUnaryReductionOp::Op op;
+      switch (i.getIntrinsicID()) {
+      case llvm::Intrinsic::aarch64_neon_fmaxv:
+        op = FpUnaryReductionOp::FMaximum;
+        break;
+      case llvm::Intrinsic::aarch64_neon_fminv:
+        op = FpUnaryReductionOp::FMinimum;
+        break;
+      case llvm::Intrinsic::aarch64_neon_fmaxnmv:
+        op = FpUnaryReductionOp::FMax;
+        break;
+      case llvm::Intrinsic::aarch64_neon_fminnmv:
+        op = FpUnaryReductionOp::FMin;
+        break;
+      default:
+        UNREACHABLE();
+      }
+
+      ret = make_unique<FpUnaryReductionOp>(*ty, value_name(i), *val, op,
+                                            parse_fmath(i), parse_rounding(i),
+                                            parse_exceptions(i));
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_facge:
+    case llvm::Intrinsic::aarch64_neon_facgt: {
+      PARSE_BINOP();
+      addNoundefAssumes(i, {a, b});
+
+      bool is_ge = i.getIntrinsicID() == llvm::Intrinsic::aarch64_neon_facge;
+      if (i.getType()->isVectorTy()) {
+        auto op = getARMFacVariant(i.getType(), is_ge);
+        ret = make_unique<ARMIntrinBinOp>(*ty, value_name(i), *a, *b, op);
+      } else {
+        auto op = getARMFacScalarVariant(i.getArgOperand(0)->getType(), is_ge);
+        ret = make_unique<ARMIntrinScalarBinOp>(*ty, value_name(i), *a, *b, op);
+      }
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_fmaxp:
+    case llvm::Intrinsic::aarch64_neon_fminp: {
+      PARSE_BINOP();
+      addNoundefAssumes(i, {a, b});
+
+      bool is_max = i.getIntrinsicID() == llvm::Intrinsic::aarch64_neon_fmaxp;
+      auto op = getARMFmaxminpVariant(i.getType(), is_max);
+      ret = make_unique<ARMIntrinBinOp>(*ty, value_name(i), *a, *b, op);
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_fmulx: {
+      PARSE_BINOP();
+      addNoundefAssumes(i, {a, b});
+
+      ret = make_unique<FpBinOp>(*ty, value_name(i), *a, *b, FpBinOp::FMul,
+                                 parse_fmath(i), parse_rounding(i),
+                                 parse_exceptions(i));
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_frecps:
+    case llvm::Intrinsic::aarch64_neon_frsqrts: {
+      PARSE_BINOP();
+      addNoundefAssumes(i, {a, b});
+
+      bool is_rsqrt = i.getIntrinsicID() == llvm::Intrinsic::aarch64_neon_frsqrts;
+      if (i.getType()->isVectorTy()) {
+        auto op = getARMFrecpsFrsqrtsVariant(i.getType(), is_rsqrt);
+        ret = make_unique<ARMIntrinBinOp>(*ty, value_name(i), *a, *b, op);
+      } else {
+        auto op = getARMFrecpsFrsqrtsScalarVariant(i.getType(), is_rsqrt);
+        ret = make_unique<ARMIntrinScalarBinOp>(*ty, value_name(i), *a, *b, op);
+      }
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_fmaxnmp:
+    case llvm::Intrinsic::aarch64_neon_fminnmp: {
+      PARSE_BINOP();
+      addNoundefAssumes(i, {a, b});
+
+      bool is_max = i.getIntrinsicID() == llvm::Intrinsic::aarch64_neon_fmaxnmp;
+      auto op = getARMFmaxminnmpVariant(i.getType(), is_max);
+      ret = make_unique<ARMIntrinBinOp>(*ty, value_name(i), *a, *b, op);
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_fcvtxn: {
+      PARSE_UNOP();
+      addNoundefAssumes(i, {val});
+
+      ret = make_unique<FpConversionOp>(*ty, value_name(i), *val,
+                                        FpConversionOp::FPTrunc,
+                                        FpRoundingMode::RNE,
+                                        FpExceptionMode{},
+                                        FpConversionOp::None,
+                                        parse_fmath(i));
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_frint32x:
+    case llvm::Intrinsic::aarch64_neon_frint64x: {
+      PARSE_UNOP();
+      addNoundefAssumes(i, {val});
+
+      ret = make_unique<FpUnaryOp>(*ty, value_name(i), *val,
+                                   FpUnaryOp::RInt,
+                                   parse_fmath(i),
+                                   parse_rounding(i),
+                                   parse_exceptions(i));
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_frint32z:
+    case llvm::Intrinsic::aarch64_neon_frint64z: {
+      PARSE_UNOP();
+      addNoundefAssumes(i, {val});
+
+      ret = make_unique<FpUnaryOp>(*ty, value_name(i), *val,
+                                   FpUnaryOp::Trunc,
+                                   parse_fmath(i),
+                                   parse_rounding(i),
+                                   parse_exceptions(i));
+      break;
+    }
+    case llvm::Intrinsic::aarch64_neon_fcvtas:
+    case llvm::Intrinsic::aarch64_neon_fcvtau:
+    case llvm::Intrinsic::aarch64_neon_fcvtms:
+    case llvm::Intrinsic::aarch64_neon_fcvtmu:
+    case llvm::Intrinsic::aarch64_neon_fcvtns:
+    case llvm::Intrinsic::aarch64_neon_fcvtnu:
+    case llvm::Intrinsic::aarch64_neon_fcvtps:
+    case llvm::Intrinsic::aarch64_neon_fcvtpu:
+    case llvm::Intrinsic::aarch64_neon_fcvtzs:
+    case llvm::Intrinsic::aarch64_neon_fcvtzu: {
+      PARSE_UNOP();
+      addNoundefAssumes(i, {val});
+
+      FpConversionOp::Op op;
+      FpRoundingMode rm;
+      switch (i.getIntrinsicID()) {
+      case llvm::Intrinsic::aarch64_neon_fcvtas:
+        op = FpConversionOp::LRound;
+        rm = FpRoundingMode{};
+        break;
+
+      case llvm::Intrinsic::aarch64_neon_fcvtau:
+        op = FpConversionOp::LRound;
+        rm = FpRoundingMode{};
+        break;
+
+      case llvm::Intrinsic::aarch64_neon_fcvtms:
+        op = FpConversionOp::LRInt;
+        rm = FpRoundingMode::RTN;
+        break;
+
+      case llvm::Intrinsic::aarch64_neon_fcvtmu:
+        op = FpConversionOp::LRInt;
+        rm = FpRoundingMode::RTN;
+        break;
+
+      case llvm::Intrinsic::aarch64_neon_fcvtns:
+        op = FpConversionOp::LRInt;
+        rm = FpRoundingMode::RNE;
+        break;
+
+      case llvm::Intrinsic::aarch64_neon_fcvtnu:
+        op = FpConversionOp::LRInt;
+        rm = FpRoundingMode::RNE;
+        break;
+
+      case llvm::Intrinsic::aarch64_neon_fcvtps:
+        op = FpConversionOp::LRInt;
+        rm = FpRoundingMode::RTP;
+        break;
+
+      case llvm::Intrinsic::aarch64_neon_fcvtpu:
+        op = FpConversionOp::LRInt;
+        rm = FpRoundingMode::RTP;
+        break;
+
+      case llvm::Intrinsic::aarch64_neon_fcvtzs:
+        op = FpConversionOp::FPToSInt;
+        rm = FpRoundingMode::RTZ;
+        break;
+
+      case llvm::Intrinsic::aarch64_neon_fcvtzu:
+        op = FpConversionOp::FPToUInt;
+        rm = FpRoundingMode::RTZ;
+        break;
+      default:
+        UNREACHABLE();
+      }
+
+      ret = make_unique<FpConversionOp>(*ty, value_name(i), *val, op, rm,
+                                        FpExceptionMode{},
+                                        FpConversionOp::None,
+                                        parse_fmath(i));
       break;
     }
     case llvm::Intrinsic::bitreverse:

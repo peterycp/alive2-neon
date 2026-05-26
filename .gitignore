@@ -1,5 +1,35 @@
-.vs
-.vscode
-build*/
+# build directories
+build/
+build-tv/
+llvm-build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+Makefile
+compile_commands.json
+
+# binary/object files
+*.o
+*.a
+*.so
+*.dll
+*.exe
+*.out
+
+# logs and temporary files
+*.log
+*.tmp
+*.bak
+.cache/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
 *.pyc
-CMakeSettings.json

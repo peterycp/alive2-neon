@@ -1,0 +1,45 @@
+    aarch64_neon_fabd,                         // llvm.aarch64.neon.fabd 完成
+    aarch64_neon_facge,                        // llvm.aarch64.neon.facge 完成
+    aarch64_neon_facgt,                        // llvm.aarch64.neon.facgt 完成
+    aarch64_neon_faddp,                        // llvm.aarch64.neon.faddp 完成
+    aarch64_neon_faddv,                        // llvm.aarch64.neon.faddv
+    aarch64_neon_fcvtas,                       // llvm.aarch64.neon.fcvtas 完成
+    aarch64_neon_fcvtau,                       // llvm.aarch64.neon.fcvtau 完成
+    aarch64_neon_fcvtms,                       // llvm.aarch64.neon.fcvtms 完成
+    aarch64_neon_fcvtmu,                       // llvm.aarch64.neon.fcvtmu 完成
+    aarch64_neon_fcvtns,                       // llvm.aarch64.neon.fcvtns 完成
+    aarch64_neon_fcvtnu,                       // llvm.aarch64.neon.fcvtnu 完成
+    aarch64_neon_fcvtps,                       // llvm.aarch64.neon.fcvtps 完成
+    aarch64_neon_fcvtpu,                       // llvm.aarch64.neon.fcvtpu 完成
+    aarch64_neon_fcvtxn,                       // llvm.aarch64.neon.fcvtxn 完成
+    aarch64_neon_fcvtzs,                       // llvm.aarch64.neon.fcvtzs 完成
+    aarch64_neon_fcvtzu,                       // llvm.aarch64.neon.fcvtzu 完成
+    aarch64_neon_fmax,                         // llvm.aarch64.neon.fmax 完成
+    aarch64_neon_fmaxnm,                       // llvm.aarch64.neon.fmaxnm 完成
+    aarch64_neon_fmaxnmp,                      // llvm.aarch64.neon.fmaxnmp 完成
+    aarch64_neon_fmaxnmv,                      // llvm.aarch64.neon.fmaxnmv 完成
+    aarch64_neon_fmaxp,                        // llvm.aarch64.neon.fmaxp 完成
+    aarch64_neon_fmaxv,                        // llvm.aarch64.neon.fmaxv 完成
+    aarch64_neon_fmin,                         // llvm.aarch64.neon.fmin 完成
+    aarch64_neon_fminnm,                       // llvm.aarch64.neon.fminnm 完成
+    aarch64_neon_fminnmp,                      // llvm.aarch64.neon.fminnmp 完成
+    aarch64_neon_fminnmv,                      // llvm.aarch64.neon.fminnmv 完成
+    aarch64_neon_fminp,                        // llvm.aarch64.neon.fminp 完成
+    aarch64_neon_fminv,                        // llvm.aarch64.neon.fminv 完成
+    aarch64_neon_fmlal,                        // llvm.aarch64.neon.fmlal
+    aarch64_neon_fmlal2,                       // llvm.aarch64.neon.fmlal2
+    aarch64_neon_fmlsl,                        // llvm.aarch64.neon.fmlsl
+    aarch64_neon_fmlsl2,                       // llvm.aarch64.neon.fmlsl2
+    aarch64_neon_fmulx,                        // llvm.aarch64.neon.fmulx 完成
+    aarch64_neon_frecpe,                       // llvm.aarch64.neon.frecpe
+    aarch64_neon_frecps,                       // llvm.aarch64.neon.frecps 完成
+    aarch64_neon_frecpx,                       // llvm.aarch64.neon.frecpx
+    aarch64_neon_frint32x,                     // llvm.aarch64.neon.frint32x 完成
+    aarch64_neon_frint32z,                     // llvm.aarch64.neon.frint32z 完成
+    aarch64_neon_frint64x,                     // llvm.aarch64.neon.frint64x 完成
+    aarch64_neon_frint64z,                     // llvm.aarch64.neon.frint64z 完成
+    aarch64_neon_frsqrte,                      // llvm.aarch64.neon.frsqrte
+    aarch64_neon_frsqrts,                      // llvm.aarch64.neon.frsqrts 完成
+    aarch64_neon_sabd,                         // llvm.aarch64.neon.sabd 完成
+    aarch64_neon_uqadd,                        // llvm.aarch64.neon.uqadd 完成
+    aarch64_neon_uqsub,                        // llvm.aarch64.neon.uqsub 完成

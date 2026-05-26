@@ -105,6 +105,7 @@ set(IR_SRCS
   ir/type.cpp
   ir/value.cpp
   ir/x86_intrinsics.cpp
+  ir/arm_intrinsics.cpp
 )
 
 add_library(ir STATIC ${IR_SRCS})
